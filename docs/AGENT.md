@@ -1,0 +1,308 @@
+# AI Agent Instructions
+
+This document provides instructions for AI agents (like GitHub Copilot, Claude, GPT) working with this codebase.
+
+## Project Overview
+
+**Spreadsheet Formula Grammar Parser** - A complete Excel formula parser built with Flex and Bison.
+
+- **Language:** C (C11 standard)
+- **Build System:** Make, CMake
+- **Tools:** Flex (lexer), Bison (parser)
+- **Platform:** Cross-platform (macOS, Linux, Windows)
+
+## Quick Commands
+
+```bash
+# Build
+make
+
+# Run all tests
+./formula_parser --test
+
+# Parse a formula
+./formula_parser --formula "=SUM(A1:A10)"
+
+# Interactive mode
+./formula_parser --interactive
+```
+
+## File Map
+
+| File | Purpose | When to Modify |
+|------|---------|----------------|
+| `ast.h` | AST type definitions | Adding new node types |
+| `ast.c` | AST functions | Adding node creation/printing |
+| `formula.l` | Flex lexer | Adding new tokens |
+| `formula.y` | Bison grammar | Adding grammar rules |
+| `test_cases.c` | Test definitions | Adding test cases |
+| `test_framework.c` | Test execution | Changing test behavior |
+| `main.c` | CLI entry point | Changing command options |
+
+## Common Tasks
+
+### Task: Add a New Excel Function
+
+Functions are automatically recognized - no code changes needed! The lexer treats any `IDENTIFIER(` as a function call.
+
+**Test it:**
+```bash
+./formula_parser --formula "=NEWFUNCTION(A1,B1)"
+```
+
+### Task: Add a New Operator
+
+1. **Add token in `formula.l`:**
+```c
+"@"             { return AT; }
+```
+
+2. **Declare token in `formula.y`:**
+```c
+%token AT
+```
+
+3. **Add precedence (if needed):**
+```c
+%left AT
+```
+
+4. **Add grammar rule:**
+```c
+unary_expr
+    : AT unary_expr  { $$ = create_implicit_intersection_node($2); }
+    ;
+```
+
+5. **Add AST handling in `ast.c`:**
+   - Add to `create_*_node()` 
+   - Add to `print_ast()`
+   - Add to `free_ast()`
+
+6. **Add tests in `test_cases.c`:**
+```c
+{"NEW_OP", "=@A1", 1, "New operator test"},
+```
+
+### Task: Add Test Cases
+
+In `test_cases.c`, find the appropriate category and add:
+
+```c
+static const TestCase math_tests[] = {
+    // ...existing tests...
+    {"NEW_TEST", "=NEW_FORMULA()", 1, "Description"},
+    {NULL, NULL, 0, NULL}  // Keep terminator at end
+};
+```
+
+### Task: Fix a Parse Error
+
+1. **Reproduce the error:**
+```bash
+./formula_parser --formula "=PROBLEMATIC_FORMULA"
+```
+
+2. **Check the lexer** (`formula.l`):
+   - Is the token recognized?
+   - Add debug: `printf("Token: %s\n", yytext);`
+
+3. **Check the grammar** (`formula.y`):
+   - Is there a rule for this syntax?
+   - Check operator precedence
+
+4. **Check `formula.output`** for parser states
+
+### Task: Add Cross-Sheet Reference
+
+Already supported! Examples:
+```
+=Sheet1!A1
+='Sheet Name'!A1
+=[Book.xlsx]Sheet1!A1
+```
+
+## Architecture
+
+```
+Input String
+     │
+     ▼
+┌─────────────┐
+│   Lexer     │  formula.l → lex.yy.c
+│   (Flex)    │
+└─────────────┘
+     │ Tokens
+     ▼
+┌─────────────┐
+│   Parser    │  formula.y → formula.tab.c
+│   (Bison)   │
+└─────────────┘
+     │ AST
+     ▼
+┌─────────────┐
+│  AST Node   │  ast.h/ast.c
+│  Structure  │
+└─────────────┘
+```
+
+## Key Data Structures
+
+### ASTNode (ast.h)
+
+```c
+typedef struct ASTNode {
+    NodeType type;      // NODE_NUMBER, NODE_FUNCTION, etc.
+    union {
+        double num;                    // NODE_NUMBER
+        char *str;                     // NODE_STRING
+        struct { ... } cell_ref;       // NODE_CELL_REF
+        struct { ... } function;       // NODE_FUNCTION
+        struct { ... } binary;         // NODE_BINARY_OP
+        // ... more types
+    } data;
+} ASTNode;
+```
+
+### TestCase (test_framework.h)
+
+```c
+typedef struct {
+    const char *name;           // "MATH_SUM"
+    const char *formula;        // "=SUM(A1:A10)"
+    int expected_success;       // 1 = should pass
+    const char *description;    // "Sum function"
+} TestCase;
+```
+
+## Code Style
+
+- **Indentation:** 4 spaces
+- **Braces:** K&R style
+- **Naming:** snake_case for functions, UPPER_CASE for macros
+- **Comments:** C-style `/* */` for blocks, `//` for single lines
+
+## Testing Your Changes
+
+```bash
+# Rebuild
+make clean && make
+
+# Run all tests
+./formula_parser --test
+
+# Test specific formula
+./formula_parser --formula "=YOUR_FORMULA"
+
+# Interactive testing
+./formula_parser --interactive
+```
+
+## Debug Tips
+
+1. **Enable Bison debug:**
+   ```c
+   // In formula.y, add:
+   %debug
+   // Then set: yydebug = 1;
+   ```
+
+2. **Print tokens:**
+   ```c
+   // In formula.l rules, add:
+   printf("TOKEN: %s\n", yytext);
+   ```
+
+3. **Check AST:**
+   ```bash
+   ./formula_parser --verbose --formula "=YOUR_FORMULA"
+   ```
+
+## Important Constraints
+
+1. **Memory:** All AST nodes must be freed with `free_ast()`
+2. **Strings:** Lexer uses `strdup()` - parser owns the memory
+3. **Thread Safety:** Global `formula_root` - not thread-safe
+4. **Buffer Size:** Input limited by Flex buffer (default 16KB)
+
+## Files NOT to Edit
+
+- `formula.tab.c` - Generated by Bison
+- `formula.tab.h` - Generated by Bison
+- `lex.yy.c` - Generated by Flex
+
+These are regenerated on every build.
+
+## Useful Patterns
+
+### Parse a string programmatically
+
+```c
+#include "ast.h"
+
+extern int yyparse(void);
+extern ASTNode *formula_root;
+typedef struct yy_buffer_state *YY_BUFFER_STATE;
+extern YY_BUFFER_STATE yy_scan_string(const char *str);
+extern void yy_delete_buffer(YY_BUFFER_STATE buffer);
+
+int parse(const char *formula) {
+    YY_BUFFER_STATE buf = yy_scan_string(formula);
+    formula_root = NULL;
+    int result = yyparse();
+    if (result == 0 && formula_root != NULL) {
+        print_ast(formula_root, 0);
+        free_ast(formula_root);
+    }
+    yy_delete_buffer(buf);
+    return result;
+}
+```
+
+### Add a new node type
+
+```c
+// 1. ast.h - Add to NodeType enum
+typedef enum {
+    // ...existing...
+    NODE_NEW_TYPE
+} NodeType;
+
+// 2. ast.h - Add to ASTNode union
+struct {
+    int some_data;
+    ASTNode *child;
+} new_type;
+
+// 3. ast.c - Add create function
+ASTNode *create_new_type_node(int data, ASTNode *child) {
+    ASTNode *node = malloc(sizeof(ASTNode));
+    node->type = NODE_NEW_TYPE;
+    node->data.new_type.some_data = data;
+    node->data.new_type.child = child;
+    return node;
+}
+
+// 4. ast.c - Add to print_ast()
+case NODE_NEW_TYPE:
+    printf("%*sNew Type: %d\n", indent, "", node->data.new_type.some_data);
+    print_ast(node->data.new_type.child, indent + 2);
+    break;
+
+// 5. ast.c - Add to free_ast()
+case NODE_NEW_TYPE:
+    free_ast(node->data.new_type.child);
+    break;
+
+// 6. formula.y - Add grammar rule that uses it
+```
+
+## Related Documentation
+
+- [USAGE.md](USAGE.md) - User guide
+- [ARCHITECTURE.md](ARCHITECTURE.md) - Detailed architecture
+- [GRAMMAR.md](GRAMMAR.md) - Grammar specification
+- [FUNCTIONS.md](FUNCTIONS.md) - All supported functions
+- [TESTING.md](TESTING.md) - Testing guide
+- [BUILDING.md](BUILDING.md) - Build instructions
+

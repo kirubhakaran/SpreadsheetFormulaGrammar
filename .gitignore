@@ -1,0 +1,45 @@
+# Build outputs
+formula_parser
+formula_parser.exe
+*.o
+*.obj
+
+# Generated files (by Flex/Bison)
+formula.tab.c
+formula.tab.h
+lex.yy.c
+formula.output
+
+# IDE directories
+.idea/
+.vscode/
+*.xcodeproj/
+*.xcworkspace/
+
+# CMake build directories
+cmake-build-*/
+build/
+CMakeFiles/
+CMakeCache.txt
+cmake_install.cmake
+Makefile.cmake
+
+# macOS
+.DS_Store
+*.dSYM/
+
+# Windows
+*.exe
+*.dll
+*.pdb
+
+# Linux
+*.so
+*.a
+
+# Temporary files
+*.swp
+*.swo
+*~
+*.tmp
+
